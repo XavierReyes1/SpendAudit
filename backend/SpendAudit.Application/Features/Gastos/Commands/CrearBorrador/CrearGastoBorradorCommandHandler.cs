@@ -3,7 +3,7 @@ using SpendAudit.Application.Interfaces;
 using SpendAudit.Domain.Entities;
 using SpendAudit.Domain.Enums;
 
-using SpendAudit.Application.Features.Gastos.Services; // Para encontrar ParserComprobante
+using SpendAudit.Application.Features.Gastos.Services;
 
 namespace SpendAudit.Application.Features.Gastos.Commands.CrearBorrador;
 
@@ -32,7 +32,7 @@ public class CrearGastoBorradorCommandHandler : IRequestHandler<CrearGastoBorrad
         var usuarioId = _currentTenantService.UsuarioId ?? throw new UnauthorizedAccessException("Usuario no identificado.");
 
         string? archivoClave = null;
-        DatosComprobanteExtraidos? datosParser = null;
+        DatosExtraidos? datosParser = null;
 
         // 1. Si el usuario subió un archivo, lo guardamos y lo procesamos con el Parser
         if (request.Archivo != null && request.Archivo.Length > 0)
@@ -43,17 +43,17 @@ public class CrearGastoBorradorCommandHandler : IRequestHandler<CrearGastoBorrad
             using var streamParaGuardar = request.Archivo.OpenReadStream();
             archivoClave = await _fileStorageService.GuardarAsync(streamParaGuardar, extension, empresaId, usuarioId, ct);
 
-            // Procesar el archivo con tu ParserComprobante
+            // Extraer el texto del PDF y analizar los campos reconocibles.
             using var streamParaParsear = request.Archivo.OpenReadStream();
-            var parser = new ParserComprobante();
-            datosParser = parser.ProcesarArchivo(streamParaParsear, extension);
+            var texto = await _extractorTextoService.ExtraerTextoAsync(streamParaParsear, TipoArchivo.Pdf, ct);
+            datosParser = ParserComprobante.Parsear(texto);
         }
 
         // 2. REGLA DE ORO: Prioridad manual sobre lo extraído automáticamente por el Parser
         decimal totalFinal = request.TotalManual ?? datosParser?.MontoTotal ?? 0;
-        decimal isvFinal = request.IsvManual ?? datosParser?.Isv ?? 0;
-        string? rtnFinal = request.RtnManual ?? datosParser?.ProveedorRtn;
-        string? caiFinal = request.CaiManual ?? datosParser?.Cai;
+        decimal isvFinal = request.IsvManual ?? datosParser?.ISV ?? 0;
+        string? rtnFinal = request.RtnManual ?? datosParser?.ProveedorRTN;
+        string? caiFinal = request.CaiManual ?? datosParser?.CAI;
         string? facturaFinal = request.NumeroFacturaManual ?? datosParser?.NumeroFactura;
         DateTime? fechaFinal = request.FechaManual ?? (datosParser?.FechaEmision.HasValue == true ? datosParser.FechaEmision.Value.ToDateTime(TimeOnly.MinValue) : DateTime.UtcNow);
 
